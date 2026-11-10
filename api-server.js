@@ -2119,7 +2119,7 @@ const server = http.createServer(async (req, res) => {
           const baseTs = r._baseTs;
           delete r._baseTs;
           const controlledFill = r._fillEmptyOnly === true && /^scan:/.test(sanitizeOrigin(r._origin || origin));
-          if (!controlledFill && !storageLib.matchesRevision(before, baseTs)) {
+          if ((!controlledFill || baseTs !== undefined) && !storageLib.matchesRevision(before, baseTs)) {
             const who = String(before._by || '').trim();
             conflicts.push({
               po_so: key,

@@ -4,7 +4,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const unit = [
-  'authorization', 'persistence-permissions', 'import-workflow', 'logistics-costs',
+  'authorization', 'persistence-permissions', 'import-workflow', 'logistics-costs', 'scanner-delivery',
   'login-sessions', 'session-store', 'client-session',
   'hidden-launcher', 'availability', 'local-supervisor', 'service-guardian', 'http-probe', 'operation-lock',
   'odoo-api', 'odoo-boards', 'odoo-services', 'odoo-financial-sql',

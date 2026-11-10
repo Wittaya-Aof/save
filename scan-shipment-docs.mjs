@@ -11,6 +11,7 @@
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
+import scannerDelivery from './lib/scanner-delivery.cjs';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
 import OpenAI from 'openai';
@@ -272,10 +273,9 @@ function appendShipmentRun(rec) {
 
 // อ่าน tracking_data.json ตรงจากดิสก์ (สคริปต์นี้รันบนเครื่องเดียวกับ server และไฟล์เขียนแบบ atomic)
 // ใช้ดูว่าการ์ดเป้าหมายมีอยู่แล้วหรือยัง และดึงข้อมูลบริษัท/คู่ค้า/สกุลเงิน จากการ์ดฐานมาตั้งต้น
-function loadTrackingLocal() {
-  try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'tracking_data.json'), 'utf8')); }
-  catch (e) { log('[WARN] อ่าน tracking_data.json ไม่ได้: ' + e.message); return []; }
-}
+let delivery;
+function deliveryClient(){return delivery||(delivery=scannerDelivery.configuredDelivery(ROOT));}
+async function loadTrackingLocal() { return deliveryClient().tracking(); }
 
 function discoverYearFolders() {
   return fs.readdirSync(IMPORT_ROOT, { withFileTypes: true })
@@ -786,28 +786,9 @@ function detectModeFromDocs(fileNames, pdfText) {
 }
 
 function upsertTracking(payload) {
-  return new Promise((resolve, reject) => {
-    const body = JSON.stringify(payload);
-    const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
-    if (process.env.APP_PASSWORD) {
-      headers['Authorization'] = 'Basic ' + Buffer.from('scan:' + process.env.APP_PASSWORD).toString('base64');
-    }
-    const req = http.request({ hostname: '127.0.0.1', port: 3000, path: '/api/tracking/upsert', method: 'POST', headers }, (res) => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => {
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          try { resolve(JSON.parse(data)); }
-          catch (e) { reject(new Error(`upsert ${payload.po_so}: server ตอบไม่ใช่ JSON — ${e.message}`)); }
-        } else reject(new Error(`upsert ${payload.po_so} ล้มเหลว: HTTP ${res.statusCode} ${data}`));
-      });
-    });
-    // กัน hang ค้างไม่จำกัดถ้า server รับ connection แต่ไม่ตอบ (เช่นกำลังยุ่งกับ MCP proxy)
-    req.setTimeout(15000, () => req.destroy(new Error(`upsert ${payload.po_so} timeout (15s)`)));
-    req.on('error', reject);
-    req.write(body);
-    req.end();
-  });
+  // Persist before making a request. An unavailable target must not require another AI extraction.
+  deliveryClient().enqueue(payload);
+  return deliveryClient().drain().then(report=>({ok:true,applied:1,queued:report.pending}));
 }
 
 async function main() {
@@ -816,6 +797,7 @@ async function main() {
     return;
   }
   log('=== เริ่มสแกน ===');
+  if(!DRY_RUN&&!NO_WRITE){const report=await deliveryClient().drain();log('[Delivery] '+JSON.stringify(report));}
   const seen = loadSeen();
   // ── ตัวนับ "เขียนไม่สำเร็จติดกันกี่รอบ" ต่อโฟลเดอร์ ─────────────────────────────────
   // เก็บใน ledger เดียวกันเพื่อให้อยู่ข้ามรอบ (ได้ atomic write ของ saveSeen ฟรี)
@@ -833,7 +815,7 @@ async function main() {
   // เท่านั้น ไม่ต้องพึ่ง AI เลย → dry-run จึงฟรีและเร็ว และตอบคำถามได้ตรงว่าจะเกิดการ์ดอะไรบ้าง
   // *สำคัญ*: ห้ามแตะ doc_scan_seen.json ในโหมดนี้ ไม่งั้นรอบจริงจะข้ามโฟลเดอร์ที่ยังไม่ได้ประมวลผล
   if (DRY_RUN) {
-    const tracking = loadTrackingLocal();
+    const tracking = await loadTrackingLocal();
     const byPo = new Map(tracking.map(r => [(r.po_so || '').toUpperCase(), r]));
     const plan = { update: 0, create: 0, noBase: 0, folders: 0 };
     // ประมาณค่าใช้จ่าย: นับเฉพาะโฟลเดอร์ที่ "รอบจริงจะเรียก AI" — ต้องใช้เงื่อนไขชุดเดียวกับ
@@ -1143,7 +1125,7 @@ async function main() {
             //  ของ PO ใบแรกไปด้วย → PO จริงจาก Odoo ถูกทำเป็นการ์ดชิปเม้นย่อยของ PO อื่น)
             const payload = { ...fields };
             if (t.key !== t.base) {
-              const tracking = loadTrackingLocal();
+              const tracking = await loadTrackingLocal();
               const has = tracking.some(r => (r.po_so || '').toUpperCase() === po.toUpperCase());
               if (!has) {
                 const b = tracking.find(r => (r.po_so || '').toUpperCase() === t.base.toUpperCase());
@@ -1190,7 +1172,7 @@ async function main() {
                 log(`  [SKIP] ${po} — ${verdict.reason}`);
               } else {
                 writtenThisRun.set(po, { folder: folderName, mode: docMode });
-                log(`  upsert ${po} สำเร็จ: ${JSON.stringify(payload)}`);
+                log(res.queued?`  ${po} บันทึกคิวถาวรแล้ว — ค้างส่ง ${res.queued} รายการ`:`  upsert ${po} ส่งครบทุกปลายทางแล้ว`);
               }
               // server ซ่อมค่าให้ก่อนเขียน (เช่น ตัดเลขซีล/เลข booking ออกจากช่องเลขตู้) — ต้องเห็นใน log
               // ไม่งั้นจะไม่มีทางรู้ว่าเอกสารให้ค่าอะไรมาแล้วถูกตัดไปเพราะอะไร (กฎ "ห้ามตัดโดยไม่บอก")
