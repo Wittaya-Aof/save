@@ -770,7 +770,7 @@ class App extends Component {
     const requested=s._board==='export'?o.stage:({booking:'etd',transit:'etd'}[o.stage]||o.stage);
     if(requested&&order.includes(requested)){
       m.stage=order.indexOf(requested)>=order.indexOf(floor)?requested:floor;
-      m._stageManual=!!o._stageManual||order.indexOf(requested)>order.indexOf(floor);
+      m._stageManual=!!o._stageManual||(order.indexOf(requested)>order.indexOf(floor)&&!/^scan:/.test(o._src?.stage||''));
     }
     m._edited=true; return m;
   }
