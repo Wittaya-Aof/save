@@ -28,3 +28,10 @@ test('a blocked event cannot be overtaken by a newer event for the same destinat
  const request=async(t,route,body)=>{if(route==='/api/tracking')return {ok:true,rows:[]};if(route==='/api/import-pos')return {ok:true,via:'api',stale:false,rows:orders};if(offline&&body.etd===event.etd)throw Error('first event unavailable');writes.push(body.etd);return {ok:true,applied:1};};
  try{const client=createScannerDelivery({file:path.join(dir,'queue.json'),targets:[{id:'cloud'}],request});client.enqueue(event);client.enqueue({...event,etd:'2026-01-02'});assert.equal((await client.drain()).pending,2);assert.deepEqual(writes,[]);offline=false;assert.equal((await client.drain()).pending,0);assert.deepEqual(writes,['2026-01-01','2026-01-02']);}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('legacy rows without a revision use the server zero baseline and receive a real revision',async()=>{
+ const {fixture}=require('./persistence-permissions.cjs');const f=await fixture([{po_so:'PO-FIXTURE',company:'KOB',_board:'import'}]);try{
+  const rows=(await f.request('/api/tracking')).body.rows,payload=prepareDelivery(event,rows,orders);assert.equal(payload._baseTs,0);
+  assert.equal((await f.request('/api/tracking/upsert',payload)).status,200);const row=(await f.request('/api/tracking')).body.rows[0];assert.ok(row._ts>0);assert.equal(row.stage,'etd');
+  assert.equal((await f.request('/api/tracking/upsert',payload)).status,409,'the old zero baseline cannot overwrite its first update');
+ }finally{await f.close();}
+});
