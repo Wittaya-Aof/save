@@ -4,8 +4,8 @@ const {prepareDelivery,createScannerDelivery}=require('../lib/scanner-delivery.c
 const orders=[{id:1,po_number:'PO-FIXTURE',company_id:1,company_code:'KOB'}];
 const event={po_so:'PO-FIXTURE',_origin:'scan:fixture',etd:'2026-01-01',vessel:'FIXTURE SHIP',voyage:'123S',bl_awb:'BL-FIXTURE',mode:'sea',origin:'NINGBO, CHINA',dest:'BANGKOK, THAILAND'};
 test('scanner binds Odoo company and shipment, preserves manual values, and does not copy stages or money',()=>{
- const row={po_so:'PO-FIXTURE',_shipmentId:'shp_'+'a'.repeat(32),_ts:10,etd:'2025-01-01',vessel:'MANUAL SHIP',_src:{etd:'scan:old@2025-01-01',vessel:'manual@2025-01-01'}};
- const p=prepareDelivery({...event,amount:999,stage:'received'},[row],orders);
+ const row={po_so:'PO-FIXTURE',_shipmentId:'shp_'+'a'.repeat(32),_ts:10,etd:'2025-01-01',vessel:'MANUAL SHIP',forwarder:'',_src:{etd:'scan:old@2025-01-01',vessel:'manual@2025-01-01',forwarder:'manual@2025-01-01'}};
+ const p=prepareDelivery({...event,forwarder:'Scanner forwarder',amount:999,stage:'received'},[row],orders);assert.equal(p.forwarder,undefined,'a manually cleared field stays empty');
  assert.equal(p.company_id,1);assert.equal(p._baseTs,10);assert.equal(p._shipmentId,row._shipmentId);assert.equal(p.vessel,undefined);assert.equal(p.stage,undefined);assert.equal(p.amount,undefined);assert.deepEqual(p._overwriteFields,['etd']);assert.equal(p.poRefs[0].odooOrderId,1);
  assert.throws(()=>prepareDelivery(event,[],orders.concat({...orders[0],company_id:2})),/Ambiguous/);
  assert.throws(()=>prepareDelivery(event,[row,{...row}],orders),/Ambiguous/);
