@@ -12,7 +12,7 @@ function method(name) {
 }
 function app(fetcher=async()=>({ok:true,status:200,json:async()=>({ok:true}),clone(){return this;}})) {
   const globals={fetch:fetcher,fetchTimeout:fetcher,Date,console,setTimeout:()=>0,clearTimeout(){},stageMeta:()=>({label:'received'}),IMP_STAGES:[{key:'po'},{key:'received'}],EXP_STAGES:[],normType:x=>x};
-  const names=['reconcileAllocations','strip','sameScope','trackingMatch','evidenceStage','isAmbiguousPo','canEditPo','withBase','persistTracking','workflowFields','hitConflict','saveEdit','setStageFor','quickCloseAlert','openBillPicker','toggleBill','applySelectedBills','loadData','startEdit','mapPo','mapSynthetic','applyOne','loadPoLines','splitShipment','submitCreate','openDeleteDialog','confirmDelete'];
+  const names=['editSnapshot','editIdentity','mergeEdit','reviewEditConflict','acceptEditConflict','reconcileAllocations','strip','sameScope','trackingMatch','evidenceStage','isAmbiguousPo','canEditPo','withBase','persistTracking','workflowFields','hitConflict','saveEdit','setStageFor','quickCloseAlert','openBillPicker','toggleBill','applySelectedBills','loadData','startEdit','mapPo','mapSynthetic','applyOne','loadPoLines','splitShipment','submitCreate','openDeleteDialog','confirmDelete'];
   vm.createContext(globals);vm.runInContext(source.slice(source.indexOf('function costSum('),source.indexOf('// สรุปผล Transit Time')),globals);const a=vm.runInContext('({'+names.map(method).join(',\n')+'})',globals);
   a.state={canWrite:true,shipments:[{id:'i1',poNo:'PO1',_board:'import',stage:'po',_ts:100}],editForm:{board:'import',poNo:'PO1',freight:55,bills:[]},editing:true};
   a._overrides={PO1:{po_so:'PO1',_ts:100}}; a._fx={}; a._poLinesCache={};
