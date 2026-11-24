@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import-Export OS — KOB &amp; BTV</title>
-<script src="/vendor/language.js?v=20261030-2"></script>
+<script src="/vendor/language.js?v=20261124-1"></script>
 <script src="/vendor/auth.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -874,15 +874,60 @@ class App extends Component {
     finally{this.setState({saving:false});}
   }
 
+  editSnapshot(s){
+    const ef={_baseTs:s._ts!=null?s._ts:0,owner:s.owner||(s._board==='import'?'Wittaya Sawangphol':''),dueDate:s.dueDate||'',documentChecklist:{...(s.documentChecklist||{})},_billsBy:{...(s._billsBy||{})},board:s._board,poNo:s.poNo,company:s.company,party:s.party,type:s.type,cur:s.cur,amount:s.amount,rate:s.rate,stage:s.stage,mode:s.mode||'sea',seaType:s.seaType||'',containerQty:s.containerQty||'',courierCo:s.courierCo||'',origin:s.origin||'',dest:s.dest||'',bl:s.bl||'',container:s.container||'',vessel:s.vessel||'',voyage:s.voyage||'',forwarder:s.forwarder||'',etd:(s.etd||'').slice(0,10),eta:(s.eta||'').slice(0,10),etsActualArrivalDate:(s.etsActualArrivalDate||'').slice(0,10),etsStatus:s.etsStatus||'',etsCheckedAt:s.etsCheckedAt||'',etsMatchedVoyage:s.etsMatchedVoyage||'',documentReceivedAt:(s.documentReceivedAt||'').slice(0,10),actualDate:(s.actualDate||'').slice(0,10),freight:s.freight||'',clearance:s.clearance||'',insurance:s.insurance||'',duty:s.duty||'',vat:s.vat||'',other:s.other||'',expectedCost:s.expectedCost||'',bills:Array.isArray(s.bills)?s.bills:[],overReceipt:!!s.overReceipt,note:s.note||'',_stageManual:!!s._stageManual,_synthetic:!!s._synthetic,_splitBase:s._splitBase||''};
+    ef.etsPortCode=s.etsPortCode||((this._overrides||{})[s.poNo]||{}).etsPortCode||(/LAEM|แหลมฉบัง/i.test(s.dest||'')?'2801':/BANGKOK|กรุงเทพ|\bPAT\b/i.test(s.dest||'')?'0119':'');
+    return JSON.parse(JSON.stringify(ef));
+  }
+  editIdentity(s){return JSON.stringify([s.poNo,s.company,s._board,s._shipmentId||'',s.odooOrderId||'']);}
+  mergeEdit(base,draft,latest,path='',changes=[]){
+    const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if(equal(draft,base))return latest;
+    if(equal(latest,base)||equal(draft,latest))return draft;
+    const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
+    if(object(base)&&object(draft)&&object(latest)){
+      // Arrival evidence belongs to one vessel/voyage/port lookup. Merge it as a unit.
+      const arrival=['vessel','voyage','etd','etsPortCode','etsActualArrivalDate','etsStatus','etsCheckedAt','etsMatchedVoyage'];
+      const grouped=path===''&&arrival.some(k=>!equal(base[k],draft[k]));
+      const out={};if(grouped){
+        const pick=o=>Object.fromEntries(arrival.map(k=>[k,o[k]]));
+        const b=pick(base),d=pick(draft),l=pick(latest);
+        if(!equal(b,l)&&!equal(d,l))changes.push({field:'vessel / voyage / ATA',latest:l,draft:d});
+        Object.assign(out,d);
+      }
+      for(const k of new Set([...Object.keys(base),...Object.keys(draft),...Object.keys(latest)])){
+        if(k==='_baseTs'||(grouped&&arrival.includes(k)))continue;
+        out[k]=this.mergeEdit(base[k],draft[k],latest[k],path?path+'.'+k:k,changes);
+      }return out;
+    }
+    changes.push({field:path,latest,draft});return draft;
+  }
+  async reviewEditConflict(token){
+    await new Promise(resolve=>this.setState({},resolve));
+    if(!this.state.editForm||this._editToken!==token)return;
+    const f=this.state.editForm,latest=this.allShipments().find(s=>s.poNo===f.poNo&&this.editIdentity(s)===this._editIdentity);
+    if(!latest||!this.canEditPo(f.poNo)){this.setState({editConflict:{blocked:true}});return;}
+    const snapshot=this.editSnapshot(latest),changes=[];
+    this.mergeEdit(this._editBase,f,snapshot,'',changes);
+    this.setState({editConflict:{latest:snapshot,changes}});
+  }
+  acceptEditConflict(){
+    const c=this.state.editConflict,f=this.state.editForm;if(!c||c.blocked||!f)return;
+    const changes=[],merged=this.mergeEdit(this._editBase,f,c.latest,'',changes);
+    if(JSON.stringify(changes)!==JSON.stringify(c.changes)){this.setState({editConflict:{...c,changes}});return;}
+    merged._baseTs=c.latest._baseTs;
+    this._editBase=JSON.parse(JSON.stringify(c.latest));
+    this.setState({editForm:merged,editConflict:null});
+  }
   startEdit(){
     if(!this.state.canWrite)return;
     const s=this.allShipments().find(x=>x.id===this.state.detailId);if(!s||!this.canEditPo(s.poNo))return;
-    const ef={_baseTs:s._ts!=null?s._ts:0,owner:s.owner||(s._board==='import'?'Wittaya Sawangphol':''),dueDate:s.dueDate||'',documentChecklist:{...(s.documentChecklist||{})},_billsBy:{...(s._billsBy||{})},board:s._board,poNo:s.poNo,company:s.company,party:s.party,type:s.type,cur:s.cur,amount:s.amount,rate:s.rate,stage:s.stage,mode:s.mode||'sea',seaType:s.seaType||'',containerQty:s.containerQty||'',courierCo:s.courierCo||'',origin:s.origin||'',dest:s.dest||'',bl:s.bl||'',container:s.container||'',vessel:s.vessel||'',voyage:s.voyage||'',forwarder:s.forwarder||'',etd:(s.etd||'').slice(0,10),eta:(s.eta||'').slice(0,10),etsActualArrivalDate:(s.etsActualArrivalDate||'').slice(0,10),etsStatus:s.etsStatus||'',etsCheckedAt:s.etsCheckedAt||'',etsMatchedVoyage:s.etsMatchedVoyage||'',documentReceivedAt:(s.documentReceivedAt||'').slice(0,10),actualDate:(s.actualDate||'').slice(0,10),freight:s.freight||'',clearance:s.clearance||'',insurance:s.insurance||'',duty:s.duty||'',vat:s.vat||'',other:s.other||'',expectedCost:s.expectedCost||'',bills:Array.isArray(s.bills)?s.bills:[],overReceipt:!!s.overReceipt,note:s.note||'',_stageManual:!!s._stageManual,_synthetic:!!s._synthetic,_splitBase:s._splitBase||''};
-    ef.etsPortCode=s.etsPortCode||((this._overrides||{})[s.poNo]||{}).etsPortCode||(/LAEM|แหลมฉบัง/i.test(s.dest||'')?'2801':/BANGKOK|กรุงเทพ|\bPAT\b/i.test(s.dest||'')?'0119':'');
+    const ef=this.editSnapshot(s);
+    this._editToken=(this._editToken||0)+1;this._editBase=JSON.parse(JSON.stringify(ef));this._editIdentity=this.editIdentity(s);
     this._etsLookupId=(this._etsLookupId||0)+1;
-    this.setState({editing:true,editForm:ef,costSrc:'',selBills:{},etsBusy:false});this.loadVendors();this.loadLanded();
+    this.setState({editing:true,editForm:ef,editConflict:null,costSrc:'',selBills:{},etsBusy:false});this.loadVendors();this.loadLanded();
   }
-  cancelEdit(){this._etsLookupId=(this._etsLookupId||0)+1;this.setState({editing:false,editForm:null,costSrc:'',etsBusy:false});}
+  cancelEdit(){this._editToken=(this._editToken||0)+1;this._editBase=null;this._etsLookupId=(this._etsLookupId||0)+1;this.setState({editing:false,editForm:null,editConflict:null,costSrc:'',etsBusy:false});}
   setEdit(k,v){this.setState(s=>({editForm:{...s.editForm,[k]:v,...(['vessel','voyage','etd','etsPortCode'].includes(k)&&s.editForm[k]!==v?{etsActualArrivalDate:'',etsStatus:'',etsCheckedAt:'',etsMatchedVoyage:''}:{}),...(k==='company'&&s.editForm._synthetic?{rate:this.fxRate(s.editForm.cur,v)}:{})}}));}
   async lookupAta(){
     const f=this.state.editForm;if(!this.state.canWrite||!f||this.state.etsBusy||f.board!=='import'||f.mode!=='sea')return;
@@ -961,7 +1006,7 @@ class App extends Component {
   async persistTracking(payload){
     if(!this.canEditPo(payload.po_so))throw new Error('เลข PO ซ้ำข้ามบริษัท/บอร์ด — รอตรวจขอบเขตก่อนบันทึก');
     const res=await fetchTimeout('/api/tracking/upsert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},15000);
-    if(await this.hitConflict(res))throw new Error('ข้อมูลเปลี่ยนแล้ว — ยังไม่ได้บันทึก กรุณาตรวจร่างกับข้อมูลล่าสุด');
+    if(await this.hitConflict(res)){const error=new Error('ข้อมูลเปลี่ยนแล้ว — ยังไม่ได้บันทึก กรุณาตรวจร่างกับข้อมูลล่าสุด');error.editConflict=true;throw error;}
     const j=await res.json();
     if(!res.ok||!j.ok||(j.rejected&&j.rejected.length))throw new Error(j.error||'ยังไม่ได้บันทึก — server ไม่ยืนยันผล');
     this._mutationVersion=(this._mutationVersion||0)+1;
@@ -1209,7 +1254,8 @@ class App extends Component {
   async saveEdit(){
     if(!this.state.canWrite)return;
     if(this.state.etsBusy){this.showToast('รอผลตรวจ ATA ก่อนบันทึก','error');return;}
-    const f=this.state.editForm;if(!f||this.state.savingEdit||!this.canEditPo(f.poNo))return;
+    const f=this.state.editForm;if(!f||this.state.savingEdit||this.state.editConflict||!this.canEditPo(f.poNo))return;
+    const token=this._editToken;
     const current=this.allShipments().find(s=>s.poNo===f.poNo);
     if(current&&f.stage){
       const order=(current._board==='export'?EXP_STAGES:IMP_STAGES).map(st=>st.key),floor=this.evidenceStage(current);
@@ -1225,10 +1271,11 @@ class App extends Component {
     const payload={...this.withBase(o),_baseTs:f._baseTs!=null?f._baseTs:this.withBase(o)._baseTs};
     try{
       const saved=await this.persistTracking(payload);
+      if(token!==this._editToken||!this.state.editForm)return;
       const rows=this.allShipments().map(s=>s.poNo===f.poNo?this.applyOne(s,saved||o):s);
       this.setState({shipments:this.reconcileAllocations(rows),editing:false,editForm:null,costSrc:''});
       this.showToast('บันทึก PO '+f.poNo+' สำเร็จ','success');
-    }catch(e){this.showToast('ยังไม่ได้บันทึก: '+e.message,'error');}
+    }catch(e){if(token===this._editToken&&this.state.editForm){if(e.editConflict)await this.reviewEditConflict(token);this.showToast('ยังไม่ได้บันทึก: '+e.message,'error');}}
     finally{this.setState({savingEdit:false});}
   }
 
@@ -2618,6 +2665,14 @@ class App extends Component {
             <textarea value={ef.note||''} onChange={e=>this.setEdit('note',e.target.value)} placeholder="หมายเหตุเพิ่มเติม เช่น อ้างอิง PO ต้นทาง, เหตุผลที่ของเกิน…" rows={3} style={{...INP,height:'auto',padding:'9px 11px',resize:'vertical',fontFamily:'inherit'}}/>
           </div>}
         </div>
+        {editing&&this.state.editConflict&&<div data-testid="edit-conflict" role="alert" style={{padding:'12px 22px',maxHeight:'30vh',overflow:'auto',borderTop:'1px solid var(--color-border)',background:'var(--color-surface)'}}>
+          <strong>ข้อมูลเปลี่ยนระหว่างแก้ไข — ร่างยังอยู่</strong>
+          {this.state.editConflict.blocked?<p>ไม่สามารถยืนยันรายการเดิมได้ กรุณาปิดแล้วเปิดรายการใหม่</p>:<>
+            <p>ช่องที่ไม่ได้แก้จะใช้ข้อมูลล่าสุด ช่องที่ชนกันด้านล่างจะใช้ค่าจากร่างเมื่อยืนยัน กรุณาตรวจแล้วกดบันทึกอีกครั้ง</p>
+            {this.state.editConflict.changes.length>0&&<table style={{width:'100%',fontSize:'12px',textAlign:'left',overflowWrap:'anywhere'}}><thead><tr><th>ช่องข้อมูล</th><th>ค่าล่าสุด</th><th>ค่าจากร่าง</th></tr></thead><tbody>{this.state.editConflict.changes.map(c=><tr key={c.field}><td>{AUDIT_FIELD_LABELS[c.field]||c.field}</td><td translate="no">{typeof c.latest==='object'?JSON.stringify(c.latest):String(c.latest??'—')}</td><td translate="no">{typeof c.draft==='object'?JSON.stringify(c.draft):String(c.draft??'—')}</td></tr>)}</tbody></table>}
+            <button onClick={()=>this.acceptEditConflict()} style={{marginTop:'8px',padding:'8px 12px',cursor:'pointer'}}>ยืนยันตรวจร่างกับข้อมูลล่าสุดแล้ว</button>
+          </>}
+        </div>}
         <div style={{padding:'14px 22px',flexShrink:0,borderTop:'1px solid var(--color-border)',display:'flex',gap:'10px'}}>
           {!editing&&<>
             {this.canEditPo(sel.poNo)&&<button onClick={()=>this.splitShipment()} title="แยกเป็น shipment ย่อยใหม่ (PO เดียวกัน ส่งคนละรอบ)" style={{width:'40px',height:'40px',border:'1px solid var(--color-border)',borderRadius:'var(--radius)',background:'var(--color-surface)',color:'var(--color-brand-text)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',flexShrink:0}}><Ico name="split" size={16} sw={1.8}/></button>}
@@ -2627,7 +2682,7 @@ class App extends Component {
           </>}
           {editing&&<>
             <button onClick={()=>this.cancelEdit()} style={{flex:1,height:'40px',border:'1px solid var(--color-border)',borderRadius:'var(--radius)',background:'var(--color-surface)',color:'var(--color-text-secondary)',fontFamily:'inherit',fontSize:'13px',fontWeight:500,cursor:'pointer'}}>ยกเลิก</button>
-            {this.canEditPo(sel.poNo)&&<button onClick={()=>this.saveEdit()} style={{flex:1,height:'40px',border:0,borderRadius:'var(--radius-sm)',background:'var(--color-brand)',color:'var(--color-on-brand)',fontFamily:'inherit',fontSize:'13px',fontWeight:500,cursor:savingEdit?'default':'pointer',opacity:savingEdit?0.75:1,display:'flex',alignItems:'center',justifyContent:'center',gap:'6px'}}><Ico name="check" size={15} sw={2.2}/>{savingEdit?'กำลังบันทึก…':'บันทึก'}</button>}
+            {this.canEditPo(sel.poNo)&&<button disabled={savingEdit||!!this.state.editConflict} onClick={()=>this.saveEdit()} style={{flex:1,height:'40px',border:0,borderRadius:'var(--radius-sm)',background:'var(--color-brand)',color:'var(--color-on-brand)',fontFamily:'inherit',fontSize:'13px',fontWeight:500,cursor:savingEdit?'default':'pointer',opacity:savingEdit?0.75:1,display:'flex',alignItems:'center',justifyContent:'center',gap:'6px'}}><Ico name="check" size={15} sw={2.2}/>{savingEdit?'กำลังบันทึก…':'บันทึก'}</button>}
           </>}
         </div>
       </div>

@@ -8,7 +8,7 @@ const unit = [
   'login-sessions', 'session-store', 'client-session',
   'hidden-launcher', 'availability', 'local-supervisor', 'service-guardian', 'http-probe', 'operation-lock',
   'odoo-api', 'odoo-boards', 'odoo-services', 'odoo-financial-sql',
-  'frontend-regressions', 'tracking-correctness', 'loading-weight', 'runtime-backup', 'release-runtime', 'release-checks',
+  'frontend-regressions', 'tracking-correctness', 'edit-conflict', 'loading-weight', 'runtime-backup', 'release-runtime', 'release-checks',
 ].map(name => 'tests/' + name + '.cjs');
 const scripts = [
   'runtime-port', 'runtime-paths', 'users', 'shipment-stage', 'scan-policy', 'worklist',
@@ -26,6 +26,7 @@ if (process.argv.includes('--browser')) {
   tasks.push(['language asset cache upgrade regressions', ['--test', 'tests/language-cache-browser.cjs']]);
   tasks.push(['freight company exchange rate browser journeys', ['tests/freight-fx-browser.cjs']]);
   tasks.push(['scanner automatic stage browser journey', ['tests/scanner-stage-browser.cjs']]);
+  tasks.push(['stale PO draft recovery browser journey', ['tests/edit-conflict-browser.cjs']]);
   tasks.push(['container correctness browser journeys', ['tests/container-correctness-browser.cjs']]);
   tasks.push(['pallet loading browser journeys', ['tests/pallet-loading-browser.cjs']]);
   tasks.push(['ETA and ATA browser journeys', ['tests/eta-ata-browser.cjs']]);

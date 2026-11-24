@@ -5,6 +5,13 @@
  let language='th';try{if(localStorage.getItem(key)==='en')language='en';}catch{}
  try{if(window.parent!==window&&window.parent.ControlLanguage)language=window.parent.ControlLanguage.get();}catch{}
  const dictionary=Object.fromEntries(`
+ข้อมูลเปลี่ยนระหว่างแก้ไข — ร่างยังอยู่|Data changed while editing — your draft is preserved
+ไม่สามารถยืนยันรายการเดิมได้ กรุณาปิดแล้วเปิดรายการใหม่|Cannot confirm the original record. Close and reopen it.
+ช่องที่ไม่ได้แก้จะใช้ข้อมูลล่าสุด ช่องที่ชนกันด้านล่างจะใช้ค่าจากร่างเมื่อยืนยัน กรุณาตรวจแล้วกดบันทึกอีกครั้ง|Unchanged fields will use the latest data. Conflicting fields below will use your draft after confirmation. Review, confirm, then save again.
+ช่องข้อมูล|Field
+ค่าล่าสุด|Latest value
+ค่าจากร่าง|Draft value
+ยืนยันตรวจร่างกับข้อมูลล่าสุดแล้ว|Confirm draft review against latest data
 Actual Arrival จาก ETS|Actual arrival from ETS
 สถานะการตรวจ ETS|ETS lookup status
 เลข BL/AWB|B/L-AWB number
