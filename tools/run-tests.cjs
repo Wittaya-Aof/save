@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 const unit = [
   'authorization', 'persistence-permissions', 'import-workflow', 'logistics-costs', 'scanner-delivery',
   'login-sessions', 'session-store', 'client-session',
-  'hidden-launcher', 'availability', 'local-supervisor', 'service-guardian', 'http-probe', 'operation-lock',
+  'hidden-launcher', 'scanner-hidden-worker', 'availability', 'local-supervisor', 'service-guardian', 'http-probe', 'operation-lock',
   'odoo-api', 'odoo-boards', 'odoo-services', 'odoo-financial-sql',
   'frontend-regressions', 'tracking-correctness', 'edit-conflict', 'loading-weight', 'runtime-backup', 'release-runtime', 'release-checks',
 ].map(name => 'tests/' + name + '.cjs');

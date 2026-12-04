@@ -319,7 +319,7 @@ const PDF_WORKER = path.join(ROOT, 'lib', 'pdf-extract-worker.cjs');
 function extractPdfTextIsolated(filePath) {
   try {
     const out = execFileSync(process.execPath, [PDF_WORKER, filePath], {
-      timeout: 20000, maxBuffer: 50 * 1024 * 1024, encoding: 'utf8',
+      windowsHide: true, timeout: 20000, maxBuffer: 50 * 1024 * 1024, encoding: 'utf8',
     });
     return JSON.parse(out);
   } catch (e) {
