@@ -588,7 +588,8 @@ class App extends Component {
     const ref=(sel.poRefs||[]).find(p=>p.poNumber===poForLines)||{};
     const companyId=sel.companyId||ref.companyId||(sel.company==='BTV'?2:1), orderId=sel.odooOrderId||ref.odooOrderId;
     const scope='&company_id='+companyId+(orderId?'&order_id='+encodeURIComponent(orderId):'');
-    const shipmentScope=sel._shipmentId?'&shipment_id='+encodeURIComponent(sel._shipmentId):'';
+    const itemScoped=sel._hasItemAllocation||this.allShipments().some(s=>s._hasItemAllocation&&s._splitBase===poForLines&&this.sameScope(s,sel));
+    const shipmentScope=itemScoped&&sel._shipmentId?'&shipment_id='+encodeURIComponent(sel._shipmentId):'';
     const cacheKey=board+':'+poForLines+scope+shipmentScope+':'+(sel._ts||0);
     // TTL 5 นาที ให้ตรงกับ PO_LINE_CACHE_TTL ฝั่ง server — เดิม cache ฝั่ง client ไม่มีวันหมดอายุเลยในทาบเดียว
     // เปิด PO เดิมซ้ำตอนหลังราคาสินค้าอาจเปลี่ยนใน Odoo แล้ว แต่ยังเห็นของเก่าไม่มีอะไรบอกว่าเก่า
@@ -738,7 +739,7 @@ class App extends Component {
   workflowFields(o){
     const bills=Array.isArray(o.bills)?o.bills:[];
     const by={...(o._billsBy||{})};bills.forEach(b=>{if(b.category&&!by[b.category])by[b.category]=bills.filter(x=>x.category===b.category);});
-    return {_ts:o._ts!=null?o._ts:0,_shipmentId:o._shipmentId||'',poRefs:Array.isArray(o.poRefs)?o.poRefs:[],owner:o.owner||((o._board||'import')==='import'?'Wittaya Sawangphol':''),dueDate:o.dueDate||'',documentChecklist:{...(o.documentChecklist||{})},_billsBy:by};
+    return {_hasItemAllocation:!!o.shipmentAllocation||o._allocationReview==='split19-v1',_ts:o._ts!=null?o._ts:0,_shipmentId:o._shipmentId||'',poRefs:Array.isArray(o.poRefs)?o.poRefs:[],owner:o.owner||((o._board||'import')==='import'?'Wittaya Sawangphol':''),dueDate:o.dueDate||'',documentChecklist:{...(o.documentChecklist||{})},_billsBy:by};
   }
   mapSynthetic(o){
     const board=o._board==='export'?'export':'import',raw=board==='import'?({booking:'etd',transit:'etd'}[o.stage]||o.stage):o.stage;
