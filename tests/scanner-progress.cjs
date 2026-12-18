@@ -18,3 +18,6 @@ test('unchanged documents still permit bounded periodic arrival refresh; wrong v
  await refreshArrivals({...args,lookup:async()=>({status:'found',eta:'2026-12-17',matchedVoyage:'OTHER'})});assert.equal(saved.length,1);
  await refreshArrivals({...args,rows:[{...rows[0],etsCheckedAt:'2026-12-18T00:00:00Z'}]});assert.equal(calls,1,'TTL prevents rechecking the same sailing every scan');
 });
+test('manual protection cannot hide a conflicting scanner identity before the guard sees it',()=>{
+ const {prepareDelivery}=require('../lib/scanner-delivery.cjs');assert.throws(()=>prepareDelivery({po_so:'P',_origin:'scan:fixture',bl_awb:'OTHER',vessel:'OTHER SHIP'},[{po_so:'P',bl_awb:'MANUAL',_src:{bl_awb:'manual'}}],[{po_number:'P',id:1,company_id:1,company_code:'KOB'}]),e=>e.code==='SCANNER_SHIPMENT_MISMATCH');
+});
