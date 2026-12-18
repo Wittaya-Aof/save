@@ -2023,7 +2023,7 @@ const server = http.createServer(async (req, res) => {
       let orders;try{orders=await odooBoards.boards('import');}catch{jsonErr(res,503,'Fresh Odoo import orders unavailable; nothing saved');return;}
       try{
         const data=loadTracking(),plan=mail.prepareBatch(input,{rows:data,orders,senders});
-        const summary={scanned:plan.scanned,uniqueMessages:plan.uniqueMessages,planned:plan.updates.length,held:plan.held,
+        const summary={scanned:plan.scanned,uniqueMessages:plan.uniqueMessages,verifiedMessages:plan.verifiedMessages,planned:plan.updates.length,held:plan.held,
           changes:plan.updates.map(x=>({po:x.po,shipmentId:x.shipmentId,fields:Object.keys(x.patch),atd:x.atd}))};
         if(input.dryRun===true){jsonOk(res,{ok:true,dryRun:true,applied:0,...summary});return;}
         if(plan.updates.length){
