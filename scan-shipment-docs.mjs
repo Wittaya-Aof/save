@@ -12,6 +12,8 @@ import fs from 'fs';
 import path from 'path';
 import http from 'http';
 import scannerDelivery from './lib/scanner-delivery.cjs';
+import scannerDocument from './lib/scanner-document.cjs';
+import arrivalRefresh from './lib/scanner-arrival-refresh.cjs';
 import { fileURLToPath } from 'url';
 import { execFileSync } from 'child_process';
 import OpenAI from 'openai';
@@ -626,12 +628,7 @@ const OWN_COMPANY_RE = /KISS\s*OF\s*BEAUTY|\bKOB\b|BEAUTIVILLE/i; // กัน�
 // ไฟล์ใน pdfText ที่ต่อกันด้วย marker "=== FILE: x ===" (ดู convertFiles) ไฟล์ HBL จริงมักไม่ใช่ไฟล์
 // แรกตามลำดับตัวอักษร ทำให้เนื้อหาของมันหลุดจาก 600 ตัวอักษรแรกของข้อความรวมไปเลย ต้องตัดเป็นท่อนต่อไฟล์ก่อน
 function findBlNumberFree(upperText) {
-  const sections = upperText.split(/=== FILE: [^=]*? ===/).filter(Boolean);
-  for (const section of (sections.length ? sections : [upperText])) {
-    const found = findBlNumberInSection(section);
-    if (found) return found;
-  }
-  return null;
+  return scannerDocument.billNumber(upperText);
 }
 function findBlNumberInSection(sectionUpperText) {
   const head = sectionUpperText.slice(0, 600);
@@ -712,6 +709,8 @@ function iso6346CheckDigit(code) {
 }
 
 function extractFieldsFree(text) {
+  const transportBill = scannerDocument.billNumber(text);
+  text = scannerDocument.transportText(text);
   const upper = (text || '').toUpperCase();
 
   const containerCandidates = [...new Set([...upper.matchAll(CONTAINER_RE)].map(m => m[1]))];
@@ -722,7 +721,10 @@ function extractFieldsFree(text) {
   const awbNumber = awbMatches[0] || null;
 
   let portOfDischarge = null;
+  const labelledDischarge = /PORT\s+OF\s+DISCHARGE\s*[:\-]?\s*(LAEM CHABANG|BANGKOK)\b/i.exec(upper);
+  if(labelledDischarge)portOfDischarge=labelledDischarge[1].toUpperCase()+', THAILAND';
   for (const port of THAI_PORTS) {
+    if(portOfDischarge)break;
     if (new RegExp(port + '[,\\s]*THAILAND', 'i').test(upper)) { portOfDischarge = `${port}, THAILAND`; break; }
   }
 
@@ -738,7 +740,7 @@ function extractFieldsFree(text) {
     vessel: vesselVoyage.vessel,
     voyage: vesselVoyage.voyage,
     forwarder: findForwarderFree(text), // best-effort — เอาบริษัทท้ายเอกสารที่มีคำใบ้ธุรกิจขนส่ง
-    blNumber: awbNumber ? null : findBlNumberFree(upper), // ใช้เฉพาะ sea (air มี awbNumber อยู่แล้ว)
+    blNumber: awbNumber ? null : transportBill, // Keep the document markers used to identify the actual B/L.
     awbNumber,
     containerNumbers,
     portOfLoading,
@@ -906,6 +908,20 @@ async function main() {
   const writtenThisRun = new Map(); // po → { folder, mode } กันสองโฟลเดอร์ของ PO เดียวกันทับกันในรอบเดียว
 
   try {
+  if(!DRY_RUN&&!NO_WRITE){
+    try{
+      const [rows,orders]=await Promise.all([deliveryClient().tracking(),deliveryClient().orders()]);
+      const report=await arrivalRefresh.refreshArrivals({rows,orders,max:3,enqueue:p=>deliveryClient().enqueue(p),lookup:async(r,port)=>{
+        let timer;
+        try{
+          if(!etsSession)etsSession=await openEtsSession();
+          return await Promise.race([searchVesselActualDate(etsSession.page,r.vessel,'sea',r.voyage,r.etd||null,port),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Bounded ETS refresh timeout')),90000);})]);
+        }catch(e){if(etsSession)await closeEtsSession(etsSession);etsSession=null;throw e;}finally{clearTimeout(timer);}
+      }});
+      log('[ArrivalRefresh] '+JSON.stringify(report));
+      if(report.checked)log('[Delivery] '+JSON.stringify(await deliveryClient().drain()));
+    }catch(e){log('[ArrivalRefresh] failed; document scan continues: '+e.message);}
+  }
   for (const yearFolder of yearFolders) {
     let shipmentFolders;
     try { shipmentFolders = discoverShipmentFolders(yearFolder); }
