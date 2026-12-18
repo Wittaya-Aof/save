@@ -4,7 +4,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const unit = [
-  'authorization', 'persistence-permissions', 'import-workflow', 'logistics-costs', 'scanner-delivery', 'scanner-progress',
+  'authorization', 'persistence-permissions', 'forwarder-departures', 'forwarder-departures-http', 'forwarder-mail-watch', 'import-workflow', 'logistics-costs', 'scanner-delivery', 'scanner-progress',
   'login-sessions', 'session-store', 'client-session',
   'hidden-launcher', 'scanner-hidden-worker', 'availability', 'local-supervisor', 'service-guardian', 'http-probe', 'operation-lock',
   'odoo-api', 'odoo-boards', 'odoo-services', 'odoo-financial-sql',
@@ -21,6 +21,7 @@ const tasks = [['isolated unit and HTTP regression tests', ['--test', '--test-co
 if (process.argv.includes('--packing')) for (const name of ['pack-invariants', 'pack-capacity', 'pack-plan', 'pack-lanes', 'pack-fuzz']) tasks.push([name, ['tests/' + name + '.mjs']]);
 if (process.argv.includes('--browser')) tasks.push(['shipment allocation browser journey', ['tests/shipment-allocation-browser.cjs']], ['isolated browser journeys', ['tests/frontend-browser.cjs']], ['browser against real fixture API', ['tests/browser-real-api.cjs']], ['login and logout browser journeys', ['tests/login-browser.cjs']], ['data availability browser status', ['tests/availability-browser.cjs']]);
 if (process.argv.includes('--browser')) {
+  tasks.push(['forwarder departure evidence browser journey', ['tests/forwarder-departure-browser.cjs']]);
   tasks.push(['shared application language browser journeys', ['tests/global-language-browser.cjs']]);
   tasks.push(['language form and identity regressions', ['--test', 'tests/language-review-browser.cjs']]);
   tasks.push(['language asset cache upgrade regressions', ['--test', 'tests/language-cache-browser.cjs']]);

@@ -10,7 +10,7 @@ const { test } = require('node:test');
 const root = path.resolve(__dirname, '..');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function fixture(seed = [{ po_so: 'PO-FIXTURE', _ts: 100, note: 'original', _board: 'import' }]) {
+async function fixture(seed = [{ po_so: 'PO-FIXTURE', _ts: 100, note: 'original', _board: 'import' }], options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ie-permissions-'));
   fs.writeFileSync(path.join(dir, 'tracking_data.json'), JSON.stringify(seed));
   const hook = path.join(dir, 'hook.cjs');
@@ -20,7 +20,7 @@ Module._load=function(name,...rest){
  if(name.endsWith('/config-env.cjs'))return {loadProjectEnv(){}};
  if(name==='pg')return {Pool:class{on(){}async query(){throw Error('No database in fixture')}}};
  if(name.endsWith('/odoo-api.cjs'))return {createOdooClient:()=>({authenticate:async()=>1,searchCount:async()=>0})};
- if(name.endsWith('/odoo-boards.cjs'))return {createOdooBoards:()=>({boards:async board=>board==='import'?[{id:1,company_id:1,company_code:'KOB',po_number:'PO-FIXTURE',supplier:'Fixture Supplier',currency:'THB',currency_rate:1,amount_total:1000,odoo_state:'purchase'}]:[],poLines:async()=>[]})};
+ if(name.endsWith('/odoo-boards.cjs'))return {createOdooBoards:()=>({boards:async board=>{if(fs.existsSync(path.join(process.env.DATA_DIR,'deny-odoo')))throw Error('fixture upstream unavailable');return board==='import'?(process.env.FIXTURE_IMPORT_ORDERS?JSON.parse(process.env.FIXTURE_IMPORT_ORDERS):[{id:1,company_id:1,company_code:'KOB',po_number:'PO-FIXTURE',supplier:'Fixture Supplier',currency:'THB',currency_rate:1,amount_total:1000,odoo_state:'purchase'}]):[];},poLines:async()=>[]})};
  if(name.endsWith('/odoo-services.cjs'))return {createOdooServices:()=>({vendors:async()=>({rows:[],total:0}),vendorScorecard:async()=>[],glReconciliation:async()=>[],fxRates:async()=>{const f=path.join(process.env.DATA_DIR,'fixture-fx.json');return fs.existsSync(f)?JSON.parse(fs.readFileSync(f)):[];},logisticsBills:async()=>({billRows:[],poRows:[]})})};
  if(name==='fs')return new Proxy(fs,{get(t,k){if(k==='writeFileSync')return function(file,...args){if(String(file).includes('tracking_data.json')&&fs.existsSync(path.join(process.env.DATA_DIR,'deny-write')))throw Error('fixture disk failure');return fs.writeFileSync(file,...args)};return t[k]}});
  return real.call(this,name,...rest);
@@ -34,7 +34,7 @@ Module._load=function(name,...rest){
     HOST: '127.0.0.1', PORT: String(port), ODOO_DATA_SOURCE: 'api',
     APP_USER: 'admin', APP_PASSWORD: 'fixture-admin', VIEWER_USER: 'viewer', VIEWER_PASSWORD: 'fixture-viewer',
     DELETE_PASSWORD: 'fixture-delete',
-    APP_BACKGROUND_DISABLED: '1', MAIL_DISABLED: '1', ALERT_EMAIL_TO: '', MCP_URL: '', MCP_TOKEN: '' };
+    APP_BACKGROUND_DISABLED: '1', MAIL_DISABLED: '1', ALERT_EMAIL_TO: '', MCP_URL: '', MCP_TOKEN: '', ...options.env };
   const child = spawn(process.execPath, ['--require', hook, path.join(root, 'api-server.js')], {
     windowsHide: true, cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'],
   });

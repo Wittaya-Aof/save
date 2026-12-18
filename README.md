@@ -28,6 +28,11 @@ The private `.env` selects `HOST=127.0.0.1`, `PORT=3002`, and this project's own
 
 ## Tests
 
+Confirmed forwarder departure emails can be read through the existing local Codex
+Outlook connection and relayed to both installations. The application revalidates
+exact PO/B/L identity and actual-departure evidence while protecting manual fields.
+See [the reader, checkpoint and verification contract](docs/FORWARDER-EMAIL.md).
+
 The session bar provides one Thai/English selector for Logistics Tracking, Container
 Calculator and Freight Charges Comparison. The choice is saved as `controlLanguage`
 in browser storage and follows embedded modules and other tabs. Business names,

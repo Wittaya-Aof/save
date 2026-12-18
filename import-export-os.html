@@ -350,6 +350,7 @@ function auditEntrySummary(e){
 // สถานะดิบจาก Odoo — แสดงคู่กับสถานะที่ระบบตีความ (stage) เพื่อให้ตรวจสอบไขว้กันได้
 function odooStateLabel(s){return ({draft:'ร่าง (draft)',sent:'ส่ง RFQ แล้ว',to_approve:'รออนุมัติ',purchase:'ยืนยันแล้ว (purchase)',done:'ล็อกแล้ว (done)',cancel:'ยกเลิก'})[s]||s||'—';}
 function receiptStatusLabel(s){return ({pending:'ยังไม่รับของ',partial:'รับบางส่วน',full:'รับครบแล้ว'})[s]||s||'—';}
+function departureMailLink(e){try{const u=new URL(e&&e.url);return u.protocol==='https:'&&['outlook.office.com','outlook.office365.com','outlook.live.com'].includes(u.hostname)?u.href:null;}catch{return null;}}
 // สถานะย่อยจาก Odoo แบบสั้น สำหรับแสดงบนการ์ด — บอกว่า PO ยืนยันหรือยัง/รับของหรือยัง
 // ช่วยแยกแยะ PO ที่อยู่คอลัมน์เดียวกันว่าจริงๆ คืบหน้าต่างกันแค่ไหน
 function poStatusMini(s){
@@ -739,7 +740,7 @@ class App extends Component {
   workflowFields(o){
     const bills=Array.isArray(o.bills)?o.bills:[];
     const by={...(o._billsBy||{})};bills.forEach(b=>{if(b.category&&!by[b.category])by[b.category]=bills.filter(x=>x.category===b.category);});
-    return {_hasItemAllocation:!!o.shipmentAllocation||o._allocationReview==='split19-v1',_ts:o._ts!=null?o._ts:0,_shipmentId:o._shipmentId||'',poRefs:Array.isArray(o.poRefs)?o.poRefs:[],owner:o.owner||((o._board||'import')==='import'?'Wittaya Sawangphol':''),dueDate:o.dueDate||'',documentChecklist:{...(o.documentChecklist||{})},_billsBy:by};
+    return {atd:o.atd||'',departureEvidence:o.departureEvidence||null,_hasItemAllocation:!!o.shipmentAllocation||o._allocationReview==='split19-v1',_ts:o._ts!=null?o._ts:0,_shipmentId:o._shipmentId||'',poRefs:Array.isArray(o.poRefs)?o.poRefs:[],owner:o.owner||((o._board||'import')==='import'?'Wittaya Sawangphol':''),dueDate:o.dueDate||'',documentChecklist:{...(o.documentChecklist||{})},_billsBy:by};
   }
   mapSynthetic(o){
     const board=o._board==='export'?'export':'import',raw=board==='import'?({booking:'etd',transit:'etd'}[o.stage]||o.stage):o.stage;
@@ -2492,6 +2493,7 @@ class App extends Component {
               </div>;
             })()}
             {(sel._odooState||sel._receiptStatus)&&<div style={{fontSize:'11.5px',color:'var(--color-text-muted)',marginBottom:'18px'}}>สถานะดิบจาก Odoo: {odooStateLabel(sel._odooState)}{sel._receiptStatus?' · การรับของ: '+receiptStatusLabel(sel._receiptStatus):''}</div>}
+            {sel.atd&&<div data-testid="confirmed-departure" style={{fontSize:'12.5px',border:'1px solid var(--color-border)',borderRadius:'var(--radius)',padding:'11px 13px',marginBottom:'18px',display:'flex',flexWrap:'wrap',gap:'10px'}}><span>ATD — วันที่เรือออกจริง</span><span translate="no">{String(sel.atd).slice(0,10)}</span>{departureMailLink(sel.departureEvidence)&&<a href={departureMailLink(sel.departureEvidence)} target="_blank" rel="noopener noreferrer">อีเมลยืนยันเรือออก</a>}</div>}
             {sel.note&&<div style={{fontSize:'12.5px',color:'var(--color-text-secondary)',background:'var(--color-surface-muted)',border:'1px solid var(--color-surface-muted2)',borderRadius:'var(--radius)',padding:'11px 13px',marginBottom:'18px',whiteSpace:'pre-wrap'}}><span translate="no">{sel.note}</span></div>}
             {(()=>{
               // ── ชิปเม้นที่เอกสารบอกว่ามี แต่ยังไม่มีการ์ดในระบบ ──────────────────────────

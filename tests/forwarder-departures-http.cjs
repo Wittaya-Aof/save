@@ -1,0 +1,18 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{fixture}=require('./persistence-permissions.cjs');
+test('email ingestion uses real isolated API, fresh Odoo and atomic persistence',async t=>{
+ const po='KOBPO2610-11779',sender='operations@forwarder.example',now=Date.now(),sent=new Date(now-3600000).toISOString(),atd=new Date(now-86400000).toISOString().slice(0,10);
+ const seed={po_so:po,_board:'import',company_id:1,company:'KOB',odooOrderId:1,_ts:100,stage:'po',bl_awb:'TEST2600391',note:'Keep note',freight:99,amount:1000,eta:'2027-01-01'};
+ const f=await fixture([seed],{env:{FORWARDER_EMAIL_SENDERS:sender,FIXTURE_IMPORT_ORDERS:JSON.stringify([{id:1,company_id:1,company_code:'KOB',po_number:po,receipt_status:'pending'}])}});
+ const input={complete:true,from:new Date(now-2*86400000).toISOString(),to:new Date(now).toISOString(),messages:[{id:'id',internetMessageId:'<id@example>',isDraft:false,sentDateTime:sent,receivedDateTime:sent,subject:po+' B/L: TEST2600391',from_recipient:{emailAddress:{address:sender}},sender:{emailAddress:{address:sender}},web_link:'https://outlook.office.com/mail/id/test',body:{content:'ATD : '+atd}}]};
+ const file=path.join(f.dir,'tracking_data.json'),read=()=>JSON.parse(fs.readFileSync(file));
+ try{
+ await t.test('viewer cannot ingest',async()=>assert.equal((await f.request('/api/forwarder-departures',input,'viewer')).status,403));
+ await t.test('dry-run validates without touching data',async()=>{const b=fs.readFileSync(file);const r=await f.request('/api/forwarder-departures',{...input,dryRun:true});assert.equal(r.status,200);assert.equal(r.body.planned,1);assert.deepEqual(fs.readFileSync(file),b);});
+ await t.test('Odoo failure never uses a snapshot',async()=>{fs.writeFileSync(path.join(f.dir,'deny-odoo'),'1');try{assert.equal((await f.request('/api/forwarder-departures',input)).status,503);assert.equal(read()[0].stage,'po');}finally{fs.unlinkSync(path.join(f.dir,'deny-odoo'));}});
+ await t.test('disk failure cannot report success',async()=>{fs.writeFileSync(path.join(f.dir,'deny-write'),'1');try{assert.equal((await f.request('/api/forwarder-departures',input)).status,500);assert.equal(read()[0].stage,'po');}finally{fs.unlinkSync(path.join(f.dir,'deny-write'));}});
+ await t.test('confirmed exact shipment advances, with costs and planned ETA unchanged',async()=>{const r=await f.request('/api/forwarder-departures',input);assert.equal(r.status,200);assert.equal(r.body.applied,1);const a=read()[0];assert.equal(a.stage,'etd');assert.equal(a.atd,atd);assert.equal(a.freight,99);assert.equal(a.amount,1000);assert.equal(a.eta,'2027-01-01');assert.equal(a.note,'Keep note');assert.match(a._src.stage,/^mail:forwarder:/);});
+ await t.test('same message replay is a byte-identical no-op',async()=>{const b=fs.readFileSync(file),audit=fs.readFileSync(path.join(f.dir,'tracking_audit.jsonl'));const r=await f.request('/api/forwarder-departures',input);assert.equal(r.body.applied,0);assert.deepEqual(fs.readFileSync(file),b);assert.deepEqual(fs.readFileSync(path.join(f.dir,'tracking_audit.jsonl')),audit);});
+ await t.test('manual edit made after email confirmation wins on replay',async()=>{const a=read()[0];const r=await f.request('/api/tracking/upsert',{po_so:po,_shipmentId:a._shipmentId,_baseTs:a._ts,stage:'po',_stageManual:true,atd:''});assert.equal(r.status,200);const b=fs.readFileSync(file);assert.equal((await f.request('/api/forwarder-departures',input)).body.applied,0);assert.deepEqual(fs.readFileSync(file),b);});
+ }finally{await f.close();}
+});

@@ -1,0 +1,11 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{createMailWatch,validateEnvelope}=require('../lib/forwarder-mail-watch.cjs');
+test('mail-watch checkpoints only complete pages delivered to both targets',async()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ie-mail-watch-'));try{let fail=true,calls=[];const now=()=>new Date('2026-12-18T09:00:00Z'),w=createMailWatch({dir,targets:['local','cloud'],now,request:async(target,body)=>{calls.push([target,body.dryRun]);if(!body.dryRun&&target==='cloud'&&fail)throw Error('offline');return {ok:true,dryRun:body.dryRun,applied:1,planned:1,held:[]};}}),window=w.window(),e={...window,complete:true,pages:[{skip:0,count:0,hasMore:false}],messages:[]};
+ assert.throws(()=>validateEnvelope({...e,pages:[{skip:0,count:0,hasMore:true}]}),/incomplete/);assert.throws(()=>validateEnvelope({...e,pages:[{skip:0,count:1,hasMore:false}]}),/count/);
+ await w.deliver(e,{preview:true});assert.equal(w.status().state,null);assert(!w.status().pending);
+ await assert.rejects(w.deliver(e),/offline/);assert(w.status().pending);assert(!w.status().state.lastSuccessTo);assert(w.window().pending);
+ await assert.rejects(w.deliver(e),/pending/);fail=false;await w.deliver(null,{retry:true});assert(!w.status().pending);assert.equal(w.status().state.lastSuccessTo,e.to);
+ const next=w.window();assert.equal(next.from,'2026-12-17T09:00:00.000Z');assert.equal(calls.filter(c=>c[0]==='local'&&!c[1]).length,2);
+ fs.writeFileSync(path.join(dir,'run.lock'),'prior owner');await assert.rejects(w.deliver({...e,...next}),/locked/);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}});
+test('a malformed checkpoint is never treated as a fresh install',()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ie-mail-watch-'));try{fs.writeFileSync(path.join(dir,'state.json'),'{broken');const w=createMailWatch({dir,targets:['local'],request:async()=>{}});assert.throws(()=>w.window(),/Invalid/);}finally{fs.rmSync(dir,{recursive:true,force:true});}});

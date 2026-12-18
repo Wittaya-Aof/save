@@ -329,7 +329,7 @@ function auditLog(action, poSo, fields, ip, user) {
 // origin ที่ใช้จริง: manual (คนกรอกผ่านหน้าเว็บ) · verify:<ชื่อไฟล์> (ข้อมูลเก่าจากโมดูลตรวจเอกสารที่ถอดออกแล้ว)
 // ค่าที่ไม่มี _src เลย = ไม่ทราบที่มา (ข้อมูลก่อนเริ่มเก็บ provenance) — หน้าเว็บแสดงตามนั้นตรงๆ ไม่เดา
 const PROVENANCE_FIELDS = new Set([
-  'etd', 'eta', 'actualDate', 'bl', 'bl_awb', 'container', 'vessel', 'voyage', 'forwarder',
+  'etd', 'atd', 'departureEvidence', 'eta', 'actualDate', 'bl', 'bl_awb', 'container', 'vessel', 'voyage', 'forwarder',
   'origin', 'dest', 'mode', 'seaType', 'containerQty', 'courierCo',
   'freight', 'clearance', 'insurance', 'duty', 'vat', 'other', 'expectedCost',
   'amount', 'cur', 'rate', 'stage', 'note', 'overReceipt',
@@ -2009,6 +2009,33 @@ const server = http.createServer(async (req, res) => {
       const input=await readJsonBody(req,res,4096);if(input===null)return;
       try { jsonOk(res,{ok:true,...await etsService.lookup(input)}); }
       catch(e) { jsonErr(res,e.statusCode||502,e.message); }
+      return;
+    }
+
+    // Mail relay is read-only in Outlook. Revalidate raw messages against a fresh
+    // Odoo board, then inspect and save the latest tracking state without an await
+    // between read and write. No client-selected patches or new shipments.
+    if (reqUrl === '/api/forwarder-departures' && method === 'POST') {
+      const input=await readJsonBody(req,res,8*1024*1024);if(input===null)return;
+      const mail=require('./lib/forwarder-departures.cjs');
+      const senders=mail.configuredSenders(process.env.FORWARDER_EMAIL_SENDERS);
+      if(!API_MODE||!senders.length){jsonErr(res,503,'Forwarder email integration is not configured');return;}
+      let orders;try{orders=await odooBoards.boards('import');}catch{jsonErr(res,503,'Fresh Odoo import orders unavailable; nothing saved');return;}
+      try{
+        const data=loadTracking(),plan=mail.prepareBatch(input,{rows:data,orders,senders});
+        const summary={scanned:plan.scanned,uniqueMessages:plan.uniqueMessages,planned:plan.updates.length,held:plan.held,
+          changes:plan.updates.map(x=>({po:x.po,shipmentId:x.shipmentId,fields:Object.keys(x.patch),atd:x.atd}))};
+        if(input.dryRun===true){jsonOk(res,{ok:true,dryRun:true,applied:0,...summary});return;}
+        if(plan.updates.length){
+          const iso=new Date().toISOString();
+          for(const u of plan.updates){const before=data[u.index],origin='mail:forwarder:'+u.evidenceHash.slice(0,16);
+            data[u.index]={...before,...u.patch,_ts:storageLib.nextRevision(before._ts),
+              _src:stampProvenance(before._src,Object.keys(u.patch),origin,iso)};}
+          if(!saveTracking(data)){jsonErr(res,500,'Email update not saved; retry the complete window');return;}
+          for(const u of plan.updates)auditLog('update',u.po,Object.keys(u.patch),req.socket.remoteAddress,'forwarder-email');
+        }
+        jsonOk(res,{ok:true,dryRun:false,applied:plan.updates.length,...summary});
+      }catch(e){jsonErr(res,e.code==='OPERATIONAL_STORAGE_UNAVAILABLE'?500:400,e.message);}
       return;
     }
 
