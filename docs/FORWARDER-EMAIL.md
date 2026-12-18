@@ -1,6 +1,6 @@
 # Confirmed forwarder departures
 
-The local Codex scheduled reader uses the existing Outlook Email connection, read-only. It does not send, move, delete, mark read, or edit mail. The web application has no mailbox token. The computer, Codex and its Outlook connection must be available for scheduled reads. The same local relay delivers to localhost:3002 and the public domain. It is separate from the 20-minute document scanner; it does not open PowerShell, Node or a browser window.
+Two mutually selected readers use the same validation/persistence rules. The [server-owned Graph reader](FORWARDER-SERVER.md) can run on the domain without a PC or Codex after its separate Microsoft 365 application permission and staged cutover are verified. It is disabled by default. The fallback local Codex reader uses the existing Outlook Email connection and requires the computer/Codex to be available; it delivers to localhost:3002 and the domain. Keep that fallback until the server reader passes real read and restart tests, then pause its schedule. Both readers are read-only in Outlook and never send, move, delete, mark read or edit mail. They are separate from the 20-minute document scanner.
 
 Configure `FORWARDER_EMAIL_SENDERS` privately on both servers with exact approved SMTP addresses, not display names or broad domains. Empty configuration disables ingestion. Add a new sender only after verifying its original message in Outlook. `MAIL_DISABLED=1` continues to disable outgoing mail; this feature does not use SMTP or the existing mailer's Graph credentials.
 

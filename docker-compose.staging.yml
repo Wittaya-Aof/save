@@ -14,6 +14,7 @@ services:
       FULL_BACKUP_DIR: /backups
       DB_SSL_CA: /app/rds-ca.pem
       DISABLE_SCHEDULED_MUTATIONS: "1"
+      FORWARDER_SERVER_ENABLED: "0"
       OPENAI_API_KEY: ""
       MAIL_PASS: ""
       GMAIL_APP_PASSWORD: ""

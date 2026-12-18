@@ -86,6 +86,12 @@ let AI_USAGE_FILE;
 
 PORT = resolveRuntimePort(process.env.PORT);
 const RUNTIME = resolveRuntimePaths(ROOT, process.env.DATA_DIR);
+let forwarderGraphClient;
+function forwarderGraph(){return forwarderGraphClient||(forwarderGraphClient=require('./lib/forwarder-graph.cjs').createForwarderGraph(process.env));}
+let forwarderServer;
+try{forwarderServer=require('./lib/forwarder-server.cjs').createForwarderServer({file:RUNTIME.forwarderMailFile,env:process.env,
+  readWindow:range=>forwarderGraph().readWindow(range),ingest:input=>applyForwarderMail(input),
+  onError:code=>console.error('[Forwarder server]',code)});}catch{forwarderServer={start:()=>false,status:()=>({mode:'server',enabled:false,healthy:false,status:'error',errorCode:'MAIL_SERVER_CONFIG_INVALID'}),run:async()=>{throw Object.assign(Error('MAIL_SERVER_CONFIG_INVALID'),{code:'MAIL_SERVER_CONFIG_INVALID'});}};}
 USERS_FILE = RUNTIME.usersFile;
 TRACKING_FILE = RUNTIME.trackingFile;
 AUDIT_FILE = RUNTIME.auditFile;
@@ -2012,30 +2018,23 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (reqUrl === '/api/forwarder-mail/status' && method === 'GET') {
+      let configured=false,configurationError=null;
+      try{const c=require('./lib/forwarder-graph.cjs').graphConfig(process.env);if(Date.parse(c.expiry+'T00:00:00Z')<=Date.now())throw Object.assign(Error(),{code:'GRAPH_SECRET_EXPIRED'});configured=true;}catch(e){configurationError=e.code||'GRAPH_CONFIGURATION_MISSING';}
+      const state=forwarderServer.status();jsonOk(res,{ok:true,...state,configured,configurationError,schedulingDisabled:SCHEDULED_MUTATIONS_DISABLED,healthy:state.healthy&&configured&&!SCHEDULED_MUTATIONS_DISABLED});return;
+    }
+    if (reqUrl === '/api/forwarder-mail/preflight' && method === 'POST') {
+      const input=await readJsonBody(req,res,1024);if(input===null)return;
+      try{jsonOk(res,await forwarderServer.run({preview:true}));}catch(e){jsonErr(res,503,e.code||'MAIL_PREFLIGHT_FAILED');}return;
+    }
+
     // Mail relay is read-only in Outlook. Revalidate raw messages against a fresh
     // Odoo board, then inspect and save the latest tracking state without an await
     // between read and write. No client-selected patches or new shipments.
     if (reqUrl === '/api/forwarder-departures' && method === 'POST') {
       const input=await readJsonBody(req,res,8*1024*1024);if(input===null)return;
-      const mail=require('./lib/forwarder-departures.cjs');
-      const senders=mail.configuredSenders(process.env.FORWARDER_EMAIL_SENDERS);
-      if(!API_MODE||!senders.length){jsonErr(res,503,'Forwarder email integration is not configured');return;}
-      let orders;try{orders=await odooBoards.boards('import');}catch{jsonErr(res,503,'Fresh Odoo import orders unavailable; nothing saved');return;}
-      try{
-        const data=loadTracking(),plan=mail.prepareBatch(input,{rows:data,orders,senders});
-        const summary={scanned:plan.scanned,uniqueMessages:plan.uniqueMessages,verifiedMessages:plan.verifiedMessages,planned:plan.updates.length,held:plan.held,
-          changes:plan.updates.map(x=>({po:x.po,shipmentId:x.shipmentId,fields:Object.keys(x.patch),atd:x.atd}))};
-        if(input.dryRun===true){jsonOk(res,{ok:true,dryRun:true,applied:0,...summary});return;}
-        if(plan.updates.length){
-          const iso=new Date().toISOString();
-          for(const u of plan.updates){const before=data[u.index],origin='mail:forwarder:'+u.evidenceHash.slice(0,16);
-            data[u.index]={...before,...u.patch,_ts:storageLib.nextRevision(before._ts),
-              _src:stampProvenance(before._src,Object.keys(u.patch),origin,iso)};}
-          if(!saveTracking(data)){jsonErr(res,500,'Email update not saved; retry the complete window');return;}
-          for(const u of plan.updates)auditLog('update',u.po,Object.keys(u.patch),req.socket.remoteAddress,'forwarder-email');
-        }
-        jsonOk(res,{ok:true,dryRun:false,applied:plan.updates.length,...summary});
-      }catch(e){jsonErr(res,e.code==='OPERATIONAL_STORAGE_UNAVAILABLE'?500:400,e.message);}
+      try{jsonOk(res,await applyForwarderMail(input,{ip:req.socket.remoteAddress}));}
+      catch(e){jsonErr(res,e.statusCode||(e.code==='OPERATIONAL_STORAGE_UNAVAILABLE'?500:400),e.message);}
       return;
     }
 
@@ -2594,6 +2593,7 @@ server.on('error', (err) => {
   process.exit(1);
 });
 server.listen(PORT, HOST, () => {
+  forwarderServer.start({mutationsDisabled:SCHEDULED_MUTATIONS_DISABLED});
   const authStatus = USERS.enabled
     ? `✓ บัญชีรายคน ${usersLib.activeCount(USERS.store)} คน` + (SHARED_OK && process.env.APP_PASSWORD ? ' + รหัสร่วม' : '')
     : (process.env.APP_PASSWORD ? '✓ รหัสผ่านร่วม (APP_PASSWORD)' : '✗ ปิด — ดู manage-users.mjs');
@@ -2642,3 +2642,17 @@ server.listen(PORT, HOST, () => {
   // รอบตรวจสอบข้อมูลอัตโนมัติ — ทุก 24 ชม. โดยไม่ต้องรอให้คนสังเกตตัวเลขผิดปกติเอง + เช็คว่าถึงรอบสรุปรายสัปดาห์ไหม
   if (!SCHEDULED_MUTATIONS_DISABLED) setInterval(() => { runIntegrityCheck('Scheduled').then(() => maybeSendWeeklyDigest()); }, INTEGRITY_CHECK_INTERVAL).unref();
 });
+
+// Shared by the authenticated relay and the in-process cloud scheduler. After the
+// live Odoo read, validation and persistence run synchronously on the latest data.
+async function applyForwarderMail(input,{ip='server'}={}){
+ const mail=require('./lib/forwarder-departures.cjs'),senders=mail.configuredSenders(process.env.FORWARDER_EMAIL_SENDERS);
+ if(!API_MODE||!senders.length)throw Object.assign(Error('Forwarder email integration is not configured'),{statusCode:503});
+ let orders;try{orders=await odooBoards.boards('import');}catch{throw Object.assign(Error('Fresh Odoo import orders unavailable; nothing saved'),{statusCode:503});}
+ const data=loadTracking(),plan=mail.prepareBatch(input,{rows:data,orders,senders}),summary={scanned:plan.scanned,uniqueMessages:plan.uniqueMessages,verifiedMessages:plan.verifiedMessages,planned:plan.updates.length,held:plan.held,changes:plan.updates.map(x=>({po:x.po,shipmentId:x.shipmentId,fields:Object.keys(x.patch),atd:x.atd}))};
+ if(input.dryRun===true)return {ok:true,dryRun:true,applied:0,...summary};
+ if(plan.updates.length){const iso=new Date().toISOString();for(const u of plan.updates){const before=data[u.index];data[u.index]={...before,...u.patch,_ts:storageLib.nextRevision(before._ts),_src:stampProvenance(before._src,Object.keys(u.patch),'mail:forwarder:'+u.evidenceHash.slice(0,16),iso)};}
+  if(!saveTracking(data))throw Object.assign(Error('Email update not saved; retry the complete window'),{statusCode:500});
+  for(const u of plan.updates)auditLog('update',u.po,Object.keys(u.patch),ip,'forwarder-email');}
+ return {ok:true,dryRun:false,applied:plan.updates.length,...summary};
+}

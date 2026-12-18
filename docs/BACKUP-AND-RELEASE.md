@@ -4,9 +4,14 @@ This is the tested local tooling and the operational setup it needs. A workflow 
 
 ## Backup contract
 
+Current creation format is `import-export-runtime-v2`, which adds the optional,
+strictly validated `forwarder_mail_state.json` coverage/health file. It contains no
+credentials or raw mail. Verification and restore also accept genuine v1 manifests
+using their original 13-file partition. Restore new v2 backups with current tooling.
+
 `lib/runtime-backup.cjs` exports synchronous `createRuntimeBackup({dataDir, backupDir, retain:14})`, `verifyRuntimeBackup({backupPath})`, and `restoreRuntimeBackup({backupPath,targetDir,liveDataDir})`. Creation returns `{backupPath,manifest,warnings}`. `now` and `fsImpl` can be supplied for isolated tests. The server should call creation synchronously from its daily backup callback. JavaScript writes cannot interleave in that event-loop turn; other processes must be stopped separately. A frozen-writer release backup stops the app before running the same image's backup CLI.
 
-The fixed flat allowlist contains tracking_data.json, freight_quotes.json, users.json, tracking_audit.jsonl, shipment_runs.jsonl, ai_usage.jsonl, doc_scan_seen.json, integrity_seen.json, integrity_digest.json, odoo_snapshot.json and the optional rotated tracking_audit.jsonl.1, shipment_runs.jsonl.1, ai_usage.jsonl.1. Missing files appear explicitly in the manifest and are not synthesized during restore. New runtime files require an explicit allowlist and schema update. Environment files and nested old backups are excluded.
+The fixed flat allowlist contains tracking_data.json, freight_quotes.json, users.json, tracking_audit.jsonl, shipment_runs.jsonl, ai_usage.jsonl, doc_scan_seen.json, integrity_seen.json, integrity_digest.json, odoo_snapshot.json the optional forwarder_mail_state.json, and the optional rotated tracking_audit.jsonl.1, shipment_runs.jsonl.1, ai_usage.jsonl.1. Missing files appear explicitly in the manifest and are not synthesized during restore. New runtime files require an explicit allowlist and schema update. Environment files and nested old backups are excluded.
 
 Each versioned backup has a manifest with the complete present/missing file partition, byte counts and SHA-256 checksums. JSON/JSONL structures are validated before publication and again during restore. Source bytes, including Unicode, whitespace and complete audit histories, are preserved. Unknown entries, duplicate filenames, traversal, symlinks, invalid schemas and changed checksums fail closed. SHA-256 provides corruption detection; someone who can rewrite both data and manifest can generate new hashes. Keep the backup root restricted and copy verified backups to a separately protected destination for disaster recovery.
 

@@ -21,6 +21,7 @@ const FIXTURES = {
   'integrity_seen.json': '["fixture"]\n',
   'integrity_digest.json': '{"lastDigestAt":0}\n',
   'odoo_snapshot.json': '{"import":[],"export":[],"_ts":{}}\n',
+  'forwarder_mail_state.json': '{"version":1,"status":"ok","lastSuccessTo":"2026-12-18T00:00:00Z","lastSuccessAt":"2026-12-18T00:01:00Z","applied":0}\n',
 };
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ie-backup-test-'));
@@ -34,7 +35,7 @@ test('full backup restores every runtime byte including users and JSONL historie
   const f = fixture(t);
   fs.mkdirSync(path.join(f.dataDir, 'backups')); fs.writeFileSync(path.join(f.dataDir, '.env'), 'MUST_NOT_COPY');
   const result = backup.createRuntimeBackup(f);
-  assert.equal(result.manifest.files.length, 13);
+  assert.equal(result.manifest.files.length, 14);
   assert.equal(result.manifest.missing.length, 0);
   const targetDir = path.join(f.root, 'restore');
   backup.restoreRuntimeBackup({ backupPath: result.backupPath, targetDir });
@@ -55,6 +56,10 @@ test('missing optional files are explicit and are not synthesized on restore', t
   backup.restoreRuntimeBackup({ backupPath: result.backupPath, targetDir });
   assert.equal(fs.existsSync(path.join(targetDir, 'users.json')), false);
 });
+test('legacy v1 backups still verify and restore without inventing a mail cursor',t=>{
+ const f=fixture(t),b=backup.createRuntimeBackup(f),manifest=b.manifest;manifest.format='import-export-runtime-v1';manifest.files=manifest.files.filter(e=>e.name!=='forwarder_mail_state.json');fs.unlinkSync(path.join(b.backupPath,'forwarder_mail_state.json'));fs.writeFileSync(path.join(b.backupPath,'manifest.json'),JSON.stringify(manifest));assert(backup.verifyRuntimeBackup({backupPath:b.backupPath}));const targetDir=path.join(f.root,'legacy-restore');backup.restoreRuntimeBackup({backupPath:b.backupPath,targetDir});assert(!fs.existsSync(path.join(targetDir,'forwarder_mail_state.json')));assert(fs.existsSync(path.join(targetDir,'tracking_data.json')));
+});
+test('mail state backup rejects unexpected keys and never includes tokens',t=>{const f=fixture(t);fs.writeFileSync(path.join(f.dataDir,'forwarder_mail_state.json'),JSON.stringify({version:1,status:'ok',access_token:'fixture-secret'}));assert.throws(()=>backup.createRuntimeBackup(f),/schema/);});
 test('tampered bytes, size, malformed JSON, traversal and extra entries fail before restore writes', t => {
   const f = fixture(t);
   const cases = [
