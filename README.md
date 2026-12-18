@@ -95,3 +95,11 @@ GitHub Actions runs isolated source/browser tests and Linux image startup checks
 production promotion uses the gated release command, not an ungated source push.
 
 The optional `ODOO_DATA_SOURCE=api` mode reads Odoo 18 over HTTPS using `ODOO_API_URL`, `ODOO_DB`, `ODOO_LOGIN`, and `ODOO_API_KEY`. Configure these privately in the server environment. `.env.odoo-api` is an ignored local credential-entry file and is not loaded automatically by the server or copied into the image. API mode covers boards, order lines, vendors, scorecards, GL reconciliation, logistics bills and exchange rates without direct PostgreSQL or MCP queries. Readiness still requires fresh data, authentication and successful supporting routes.
+
+## Verified shipment item allocations
+
+A verified child shipment may store `shipmentAllocation` version 1 with its base PO, company, Odoo order, and explicit Odoo line quantities. Line IDs disambiguate repeated SKUs; the stored ordered quantity and unit price detect later Odoo changes. Documented extra FOC units are separate zero-value rows and do not consume the paid PO quantity.
+
+`GET /api/po-lines` accepts `shipment_id` with PO/company/order scope. Allocated children receive only their items, while the base receives the remainder. Raw PO responses and their shared cache remain unchanged. A stale allocation, wrong identity, over-allocation or sibling without a verified allocation fails closed instead of displaying the full PO again. `force=1` refreshes the raw Odoo lines before an operational review.
+
+The shipment view keys its item cache by shipment and revision. Existing transport costs and bills stay on their original records; creating a child must not copy them. Goods values use the existing reconciliation that subtracts child values from the live PO total. Validate quantities, currency and money conservation in isolation and staging before any operational split. Run `node tests/shipment-allocation.cjs` and `node tests/shipment-allocation-browser.cjs`.

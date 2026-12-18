@@ -588,7 +588,8 @@ class App extends Component {
     const ref=(sel.poRefs||[]).find(p=>p.poNumber===poForLines)||{};
     const companyId=sel.companyId||ref.companyId||(sel.company==='BTV'?2:1), orderId=sel.odooOrderId||ref.odooOrderId;
     const scope='&company_id='+companyId+(orderId?'&order_id='+encodeURIComponent(orderId):'');
-    const cacheKey=board+':'+poForLines+scope;
+    const shipmentScope=sel._shipmentId?'&shipment_id='+encodeURIComponent(sel._shipmentId):'';
+    const cacheKey=board+':'+poForLines+scope+shipmentScope+':'+(sel._ts||0);
     // TTL 5 นาที ให้ตรงกับ PO_LINE_CACHE_TTL ฝั่ง server — เดิม cache ฝั่ง client ไม่มีวันหมดอายุเลยในทาบเดียว
     // เปิด PO เดิมซ้ำตอนหลังราคาสินค้าอาจเปลี่ยนใน Odoo แล้ว แต่ยังเห็นของเก่าไม่มีอะไรบอกว่าเก่า
     const cached=this._poLinesCache[cacheKey];
@@ -597,7 +598,7 @@ class App extends Component {
     try{
       // เผื่อเวลาให้พอกับ path ตรง→MCP bridge เดียวกับ loadData() (ตรงหลุด ~13 วิ + MCP ต่ออีกหลายวิ)
       // เดิม 12 วิ พอกันกับตอน loadData ก่อนแก้ ทำให้ตอน RDS หลุดจะขึ้น "โหลดไม่สำเร็จ" หลอกๆ ทั้งที่ server หาเจอ
-      const r=await fetchTimeout('/api/po-lines?po='+encodeURIComponent(poForLines)+'&board='+board+scope,{headers:{Accept:'application/json'}},20000);
+      const r=await fetchTimeout('/api/po-lines?po='+encodeURIComponent(poForLines)+'&board='+board+scope+shipmentScope,{headers:{Accept:'application/json'}},20000);
       const j=await r.json();
       if(!r.ok||!j.ok)throw new Error(j.error||('HTTP '+r.status));
       // จำกัดขนาด cache กันโตไม่มีเพดานถ้าเปิดดู PO ไปเรื่อยๆ ในทาบเดียวนานๆ — ตัดตัวเก่าสุดออกเมื่อเกิน

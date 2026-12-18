@@ -1479,14 +1479,16 @@ const server = http.createServer(async (req, res) => {
         jsonErr(res, 400, 'บริษัทหรือรหัส PO ไม่ถูกต้อง'); return;
       }
       const scope = { companyId, orderId };
+      const shipmentId=params.get('shipment_id');
+      const sendLines=(rows,source)=>{try{const result=require('./lib/shipment-allocation.cjs').projectShipmentLines(rows,shipmentId?loadTracking():[],{shipmentId,po,board,companyId,orderId});jsonOk(res,{ok:true,...result,source});}catch(e){jsonErr(res,e.code==='OPERATIONAL_STORAGE_UNAVAILABLE'?500:409,e.message);}};
       const cacheKey = JSON.stringify([board, po, companyId, orderId]);
-      const cached = poLineCacheGet(cacheKey);
-      if (cached) { jsonOk(res, { ok: true, rows: cached, source: 'cache' }); return; }
+      const cached = params.get('force')==='1'?undefined:poLineCacheGet(cacheKey);
+      if (cached) { sendLines(cached,'cache'); return; }
       if (API_MODE) {
         try {
           const rows = await odooBoards.poLines(board, po, scope);
           poLineCacheSet(cacheKey, rows);
-          jsonOk(res, { ok: true, rows, source: 'api' });
+          sendLines(rows,'api');
         } catch (error) { jsonErr(res, /ambiguous/.test(error.message) ? 409 : /invalid/.test(error.message) ? 400 : 503,
           /ambiguous/.test(error.message) ? 'เลข PO ซ้ำ — กรุณาระบุบริษัทและรายการใน Odoo' : 'ดึงรายการสินค้าจาก Odoo ไม่สำเร็จ'); }
         return;
@@ -1497,7 +1499,7 @@ const server = http.createServer(async (req, res) => {
           const r = await db.query(poLineSqlDirect(board, scope), [po]);
           markDbUp();
           poLineCacheSet(cacheKey, r.rows);
-          jsonOk(res, { ok: true, rows: r.rows, source: 'direct' });
+          sendLines(r.rows,'direct');
           return;
         } catch (e) { directErr = e; if (isConnFailure(e)) markDbDown(); }
       }
@@ -1506,7 +1508,7 @@ const server = http.createServer(async (req, res) => {
         try {
           const rows = await mcpFetchPoLines(board, po, scope);
           poLineCacheSet(cacheKey, rows);
-          jsonOk(res, { ok: true, rows, source: 'mcp' });
+          sendLines(rows,'mcp');
           return;
         } catch (mcpErr) { console.error('[API] po-lines MCP fallback:', mcpErr.message); }
       }
@@ -2105,6 +2107,11 @@ const server = http.createServer(async (req, res) => {
           if (sanitizeOrigin(r._origin || origin).startsWith('scan:') && r.etsActualArrivalDate && r.eta === r.etsActualArrivalDate) delete r.eta;
           const idx    = shipmentIdentity.resolveTrackingIndex(data, r);
           const before = idx >= 0 ? data[idx] : null;
+          if (before?.shipmentAllocation || Object.hasOwn(r,'shipmentAllocation')) {
+            const effective={...(before||{}),...r};
+            const allocation=require('./lib/shipment-allocation.cjs').validateAllocation(effective.shipmentAllocation);
+            if(!effective._synthetic||effective._splitBase!==allocation.basePo||shipmentIdentity.companyOf(effective)!==allocation.companyId||Number(effective.odooOrderId)!==allocation.orderId)throw Error('Shipment allocation identity mismatch');
+          }
           // ── ⭐ กันสองคนแก้ record เดียวกันทับกัน (optimistic concurrency) ──────────────
           // ขอบเขตของปัญหาที่แก้จริง: การอ่าน→แก้→เขียนในตัว upsert **ไม่มี await คั่นเลย**
           // Node จึงรันจบเป็นก้อนเดียว ไฟล์ไม่พัง และการแก้คนละ PO ไม่ชนกันอยู่แล้ว เพราะ

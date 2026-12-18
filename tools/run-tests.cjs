@@ -8,7 +8,7 @@ const unit = [
   'login-sessions', 'session-store', 'client-session',
   'hidden-launcher', 'scanner-hidden-worker', 'availability', 'local-supervisor', 'service-guardian', 'http-probe', 'operation-lock',
   'odoo-api', 'odoo-boards', 'odoo-services', 'odoo-financial-sql',
-  'frontend-regressions', 'tracking-correctness', 'edit-conflict', 'loading-weight', 'runtime-backup', 'release-runtime', 'release-checks',
+  'frontend-regressions', 'tracking-correctness', 'shipment-allocation', 'edit-conflict', 'loading-weight', 'runtime-backup', 'release-runtime', 'release-checks',
 ].map(name => 'tests/' + name + '.cjs');
 const scripts = [
   'runtime-port', 'runtime-paths', 'users', 'shipment-stage', 'scan-policy', 'worklist',
@@ -16,10 +16,10 @@ const scripts = [
   'mcp-live-fallback', 'verify-deployment', 'odoo-source-routing',
   'container-correctness', 'pallet-loading-review', 'ets-arrival', 'eta-ata-http', 'legacy-scope', 'freight-correctness',
 ].map(name => 'tests/' + name + '.cjs');
-const tasks = [['isolated unit and HTTP regression tests', ['--test', ...unit]],
+const tasks = [['isolated unit and HTTP regression tests', ['--test', '--test-concurrency=2', ...unit]],
   ...scripts.map(file => [file, [file]])];
 if (process.argv.includes('--packing')) for (const name of ['pack-invariants', 'pack-capacity', 'pack-plan', 'pack-lanes', 'pack-fuzz']) tasks.push([name, ['tests/' + name + '.mjs']]);
-if (process.argv.includes('--browser')) tasks.push(['isolated browser journeys', ['tests/frontend-browser.cjs']], ['browser against real fixture API', ['tests/browser-real-api.cjs']], ['login and logout browser journeys', ['tests/login-browser.cjs']], ['data availability browser status', ['tests/availability-browser.cjs']]);
+if (process.argv.includes('--browser')) tasks.push(['shipment allocation browser journey', ['tests/shipment-allocation-browser.cjs']], ['isolated browser journeys', ['tests/frontend-browser.cjs']], ['browser against real fixture API', ['tests/browser-real-api.cjs']], ['login and logout browser journeys', ['tests/login-browser.cjs']], ['data availability browser status', ['tests/availability-browser.cjs']]);
 if (process.argv.includes('--browser')) {
   tasks.push(['shared application language browser journeys', ['tests/global-language-browser.cjs']]);
   tasks.push(['language form and identity regressions', ['--test', 'tests/language-review-browser.cjs']]);
